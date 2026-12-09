@@ -79,6 +79,7 @@ type SelectionSnapshot struct {
 	TargetDebug            string `json:"targetDebug"`
 	NeedsClipboardFallback bool   `json:"needsClipboardFallback,omitempty"`
 	FallbackAppPid         int    `json:"fallbackAppPid,omitempty"`
+	FallbackAppBundleID    string `json:"fallbackAppBundleId,omitempty"`
 	Error                  string `json:"error,omitempty"`
 }
 

@@ -625,7 +625,10 @@ const vkC = 0x43
 
 // GetTextByClipboard copies the selection of the foreground app with Ctrl+C, reads it, and puts the
 // clipboard back as it was. Empty when nothing was copied within 400 ms.
-func GetTextByClipboard(useMenu bool, pid int) string {
+func GetTextByClipboard(_ int, allowShortcut bool) string {
+	if !allowShortcut {
+		return ""
+	}
 	fallbackMu.Lock()
 	fallbackActive = true
 	fallbackMu.Unlock()
