@@ -404,8 +404,10 @@ func (m *Manager) resolve(token int, scene string, attempt int) {
 	}
 	text := strings.TrimSpace(snap.Text)
 	if text == "" && snap.NeedsClipboardFallback && snap.FallbackAppPid > 0 {
-		clip := strings.TrimSpace(native.GetTextByClipboard(true, snap.FallbackAppPid))
-		logx.Info("[textpicker] clipboard fallback", "token", token, "chars", len([]rune(clip)))
+		allowShortcut := runtime.GOOS != "darwin" ||
+			!settings.Capabilities.Get().Selection.CopyShortcut.Excludes(snap.FallbackAppBundleID)
+		clip := strings.TrimSpace(native.GetTextByClipboard(snap.FallbackAppPid, allowShortcut))
+		logx.Info("[textpicker] clipboard fallback", "token", token, "chars", len([]rune(clip)), "allowShortcut", allowShortcut)
 		if !m.current(token) {
 			return
 		}

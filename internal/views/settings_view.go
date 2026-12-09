@@ -32,18 +32,20 @@ type ShortcutState struct {
 
 // settingsUI is the editing state of the settings window.
 type settingsUI struct {
-	aiProvider  string
-	aiDraft     settings.AIProviderConfig
-	aiTest      string
-	aiTesting   bool
-	searchTest  map[string]string
-	recording   string
-	themeMode   string
-	ignoredNew  string
-	loadedDraft bool
-	models      modelList
-	sync        syncUI
-	loginErr    string // why turning "Open at login" on did not take
+	aiProvider           string
+	aiDraft              settings.AIProviderConfig
+	aiTest               string
+	aiTesting            bool
+	searchTest           map[string]string
+	recording            string
+	themeMode            string
+	ignoredNew           string
+	loadedDraft          bool
+	models               modelList
+	sync                 syncUI
+	loginErr             string // why turning "Open at login" on did not take
+	copyShortcutExpanded bool
+	copyShortcutError    string
 }
 
 func (s *SettingsWindow) save(patch map[string]any) {
@@ -278,6 +280,9 @@ func (s *SettingsWindow) selectionSection(c *ui.Context) {
 			})
 		}
 	})
+	if runtime.GOOS == "darwin" {
+		s.copyShortcutSection(c, cap.Selection.CopyShortcut)
+	}
 	group(c, i18n.T("settings.explain.group"), func() {
 		row(c, i18n.T("settings.aiGlow.title"), i18n.T("settings.aiGlow.desc"), func() {
 			on := cap.AIGlowOn()
