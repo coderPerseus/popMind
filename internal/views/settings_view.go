@@ -93,6 +93,9 @@ func (s *SettingsWindow) view(c *ui.Context) {
 					ui.Text(c, sec.label).TextColor(color)
 				})
 				if row.Clicked() {
+					if sec.id != s.section {
+						s.stopRecording()
+					}
 					s.section = sec.id
 				}
 			}
@@ -609,6 +612,9 @@ func (s *SettingsWindow) shortcutsSection(c *ui.Context) {
 }
 
 func (s *SettingsWindow) stopRecording() {
+	if s.ui.recording == "" {
+		return
+	}
 	s.ui.recording = ""
 	if s.app.SetShortcutRecording != nil {
 		s.app.SetShortcutRecording(false)

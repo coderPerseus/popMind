@@ -4,6 +4,11 @@ All notable changes to popMind are listed here.
 
 > Note: `v12.x` entries below are inherited from the upstream ERA template and are not popMind release tags.
 
+## v0.10.4
+
+- Fixed a crash when deleting clipboard items from the context menu.
+- Fixed a freeze when saving settings while viewing shortcuts. Leaving the shortcuts page or closing Settings now ends recording and restores global shortcuts.
+
 ## v0.10.3
 
 - Translation popup and explain chat: the pin no longer turns on by itself. Once the pin had been clicked, Space or Return typed later (for the app underneath, or to scroll a long translation) pinned the window again, and a pinned window ignores clicks elsewhere, so it seemed stuck. The pin now answers only to a click.

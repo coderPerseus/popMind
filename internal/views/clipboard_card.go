@@ -609,7 +609,8 @@ func (p *ClipboardPanel) cardMenu(m *ui.Menu) {
 		del = i18n.T("clip.panel.menu.deleteCount", "count", n)
 	}
 	if m.Item(del + "    ⌫").Chosen() {
-		p.remove(targets)
+		// The menu runs inside the card loop. Finish drawing before shrinking the list.
+		p.win.Update(func() { p.remove(targets) })
 	}
 }
 

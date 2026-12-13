@@ -50,6 +50,9 @@ func newSettingsWindow(app *App) *SettingsWindow {
 func (s *SettingsWindow) Show(section string) {
 	if section != "" {
 		s.win.Update(func() {
+			if section != s.section {
+				s.stopRecording()
+			}
 			// "clipboard-sync" is Clipboard, scrolled to its sync settings.
 			s.section, s.revealSync = section, section == "clipboard-sync"
 			if s.revealSync {
@@ -70,6 +73,7 @@ func (s *SettingsWindow) Show(section string) {
 
 // Hide hides it, and popMind goes back to the menu bar.
 func (s *SettingsWindow) Hide() {
+	mygo.RunOnMain(s.stopRecording)
 	s.win.Hide()
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 }

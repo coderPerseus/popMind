@@ -1,8 +1,8 @@
 package main
 
 import (
+	"maps"
 	"slices"
-	"sync"
 
 	"github.com/egoist/mygo"
 
@@ -20,8 +20,8 @@ type shortcutStatus struct {
 	State       string `json:"state"`
 }
 
+// All manager state belongs to the UI thread. Only Apply is called from workers.
 type shortcutManager struct {
-	mu        sync.Mutex
 	handlers  map[string]func()
 	bindings  map[string]string
 	status    map[string]string
@@ -32,20 +32,22 @@ var shortcuts = &shortcutManager{handlers: map[string]func(){}, status: map[stri
 
 // SetHandler sets what the shortcut of id does.
 func (m *shortcutManager) SetHandler(id string, fn func()) {
-	m.mu.Lock()
 	m.handlers[id] = fn
-	m.mu.Unlock()
 }
 
 // Apply registers bindings (id → accelerator, "" off), replacing the earlier ones.
 func (m *shortcutManager) Apply(bindings map[string]string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.bindings = bindings
-	m.registerLocked()
+	// Settings save in the background. Register on the UI thread so a frame
+	// reading Status never waits for a worker that needs that same thread.
+	mygo.RunOnMain(func() {
+		if !maps.Equal(m.bindings, bindings) || m.bindings == nil {
+			m.bindings = bindings
+			m.register()
+		}
+	})
 }
 
-func (m *shortcutManager) registerLocked() {
+func (m *shortcutManager) register() {
 	mygo.GlobalShortcut.UnregisterAll()
 	m.status = map[string]string{}
 	if m.recording {
@@ -78,8 +80,6 @@ func (m *shortcutManager) registerLocked() {
 
 // Status lists every shortcut with its registration state.
 func (m *shortcutManager) Status() []shortcutStatus {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	ids := slices.Clone(shortcutOrder)
 	for id := range m.bindings {
 		if !slices.Contains(ids, id) {
@@ -99,11 +99,10 @@ func (m *shortcutManager) Status() []shortcutStatus {
 
 // SetRecording suspends every shortcut while Settings records a new one, so the keys reach the page.
 func (m *shortcutManager) SetRecording(recording bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.recording == recording {
 		return
 	}
+	logx.Info("[shortcut] recording", "active", recording)
 	m.recording = recording
-	m.registerLocked()
+	m.register()
 }
