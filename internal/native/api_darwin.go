@@ -32,13 +32,13 @@ func GetSelectionSnapshot(scene string) (SelectionSnapshot, error) {
 	return s, err
 }
 
-// GetTextByClipboard copies the selection of the app with pid (⌘C, or its Copy menu item with useMenu) and
-// reads it back, restoring the clipboard. Blocking; call off the main thread.
-func GetTextByClipboard(useMenu bool, pid int) string {
+// GetTextByClipboard tries the app's Copy menu and, if allowed, simulates ⌘C.
+// It restores the clipboard after reading the selection. Call off the main thread.
+func GetTextByClipboard(pid int, allowShortcut bool) string {
 	if !loaded {
 		return ""
 	}
-	return takeString(fns.getTextByClipboard(b2i(useMenu), int32(pid)))
+	return takeString(fns.getTextByClipboard(int32(pid), b2i(allowShortcut)))
 }
 
 // CopySelection copies the selection of the app with pid to the clipboard.
@@ -183,6 +183,12 @@ func SetVibrancyTopCornerRadius(window uintptr, radius int) bool {
 func ReadApplicationsInfo(paths, locales []string) ([]ApplicationInfo, error) {
 	if !loaded {
 		return nil, ErrNotLoaded
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if locales == nil {
+		locales = []string{}
 	}
 	input, _ := json.Marshal(map[string]any{"paths": paths, "locales": locales})
 	var out []ApplicationInfo

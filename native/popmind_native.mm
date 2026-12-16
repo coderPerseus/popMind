@@ -117,7 +117,6 @@ void HandleKeyEvent(NSEvent* event);
 bool RaiseWindowAtPoint(pid_t pid, NSPoint point);
 void PostCmdCToPid(pid_t pid);
 CGPoint CocoaPointToAXPoint(NSPoint point);
-std::string GetSelectedTextByClipboardFallback(AXUIElementRef app);
 
 std::string ToStdString(NSString* value) {
   if (value == nil) return "";
@@ -1397,7 +1396,7 @@ double SecondsSinceLastHardwareKeyDown() {
   return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGEventKeyDown);
 }
 
-std::string GetSelectedTextByClipboardFallback(AXUIElementRef app) {
+std::string GetSelectedTextByClipboardFallback(AXUIElementRef app, bool allowShortcut) {
   std::lock_guard<std::mutex> lock(gClipboardFallbackMutex);
   struct ActivityGuard {
     ActivityGuard() { gClipboardFallbackActive.store(true, std::memory_order_release); }
@@ -1535,6 +1534,10 @@ std::string GetSelectedTextByClipboardFallback(AXUIElementRef app) {
         menuCopyTriggered && waitForPasteboardChange(16, &changeCountAfterCopy);
 
     if (!copied && !menuCopyTriggered && !userTypedSinceStart()) {
+      if (!allowShortcut) {
+        NSLog(@"[selection_bridge] skip simulated Cmd+C pid=%d", pid);
+        return "";
+      }
       RunOnMainThreadSync(^{
         if (!userTypedSinceStart()) {
           NSLog(@"[selection_bridge] no usable Copy menu item, simulate Cmd+C pid=%d", pid);
@@ -1574,11 +1577,6 @@ std::string GetSelectedTextByClipboardFallback(AXUIElementRef app) {
           (unsigned long)text.size(), copied);
     return text;
   }
-}
-
-std::string GetTextByClipboard(bool useMenu, AXUIElementRef app) {
-  (void)useMenu;
-  return GetSelectedTextByClipboardFallback(app);
 }
 
 bool CopySelection(bool useMenu, AXUIElementRef app, NSString* expectedText) {
@@ -2692,6 +2690,7 @@ NSDictionary* SelectionSnapshot(SelectionScene scene) {
     if (pid > 0 && pid == frontPid) {
       result[@"needsClipboardFallback"] = @YES;
       result[@"fallbackAppPid"] = @(pid);
+      result[@"fallbackAppBundleId"] = currentFrontApp.bundleIdentifier ?: @"";
     } else {
       NSLog(@"[popmind_native] skip clipboard fallback: target pid=%d is not frontmost pid=%d", pid,
             frontPid);
@@ -3197,12 +3196,12 @@ __attribute__((visibility("default"))) char* pm_get_selection_snapshot(const cha
   }
 }
 
-// Blocking: sends ⌘C (or the Copy menu item) to the app and reads the result back. Call off the main thread.
-__attribute__((visibility("default"))) char* pm_get_text_by_clipboard(int useMenu, int pid) {
+// Blocking: tries the Copy menu, then ⌘C if allowed. Call off the main thread.
+__attribute__((visibility("default"))) char* pm_get_text_by_clipboard(int pid, int allowShortcut) {
   @autoreleasepool {
     AXUIElementRef app = nullptr;
-    if (useMenu && pid > 0) app = AXUIElementCreateApplication(pid);
-    std::string text = GetTextByClipboard(useMenu != 0, app);
+    if (pid > 0) app = AXUIElementCreateApplication(pid);
+    std::string text = GetSelectedTextByClipboardFallback(app, allowShortcut != 0);
     if (app) CFRelease(app);
     return DupString(text);
   }
