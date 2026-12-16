@@ -314,7 +314,10 @@ func (p *ClipboardPanel) dialogs(c *ui.Context) {
 				p.nameDialog(c, i18n.T("clip.panel.dialog.renameTitle"), i18n.T("clip.panel.dialog.renameHint"), d.item.Title, true,
 					func(v string) {
 						id := d.item.ID
-						go p.store.Rename(id, v)
+						go func() {
+							err := p.store.Rename(id, v)
+							logx.Info("[clip-panel] rename", "err", err)
+						}()
 					})
 			case "renamePinboard":
 				p.nameDialog(c, i18n.T("clip.panel.pinboard.rename"), "", i18n.T("clip.panel.pinboard.namePlaceholder"), false,

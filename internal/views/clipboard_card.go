@@ -268,9 +268,6 @@ func (p *ClipboardPanel) card(c *ui.Context, i, badge int) ui.Element {
 	if card.DoubleClicked() {
 		p.paste([]clipboard.Item{it}, false)
 	}
-	if card.RightClicked() && !selected {
-		p.selectOnly(it.ID)
-	}
 	dragIDs := []string{it.ID}
 	if selected {
 		dragIDs = nil
@@ -281,7 +278,7 @@ func (p *ClipboardPanel) card(c *ui.Context, i, badge int) ui.Element {
 		}
 	}
 	card.Drag(dragIDs)
-	card.ContextMenu(func(m *ui.Menu) { p.cardMenu(m) })
+	card.ContextMenu(func(m *ui.Menu) { p.cardMenu(m, it.ID) })
 
 	pins := it.Pinboards
 	if len(pins) > 3 {
@@ -515,9 +512,17 @@ func (p *ClipboardPanel) fileBody(c *ui.Context, it clipboard.Item) {
 	})
 }
 
-// cardMenu is the context menu of the cards the selection holds (ClipContextMenu.tsx).
-func (p *ClipboardPanel) cardMenu(m *ui.Menu) {
-	targets := p.targets()
+// The native menu opens on mouse down, before RightClicked reports a click.
+// Keep a multi-selection only when the menu belongs to one of its cards.
+func (p *ClipboardPanel) menuTargets(id string) []clipboard.Item {
+	if !p.selected[id] {
+		p.selectOnly(id)
+	}
+	return p.targets()
+}
+
+func (p *ClipboardPanel) cardMenu(m *ui.Menu, id string) {
+	targets := p.menuTargets(id)
 	n := len(targets)
 	if n == 0 {
 		return

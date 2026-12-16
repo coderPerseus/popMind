@@ -205,44 +205,47 @@ func (p *ClipboardPanel) Show(query string) {
 		native.SetWindowAppearance(p.win.NativeHandle(), "")
 	}
 	logx.Info("[clip-panel] shown", "target", p.target.Name, "height", r.Height)
-	// Sync quietly as the panel opens, at most every five minutes.
+	// Check for new shares on open, even if the last check preceded a share by seconds.
 	if p.sync != nil {
-		if st := p.sync.Status(); st.Configured && !st.Running && (st.LastSync == nil || time.Since(time.UnixMilli(st.LastSync.FinishedAt)) > 5*time.Minute) {
-			go p.runSync(false)
+		if st := p.sync.Status(); st.Configured && !st.Running {
+			go p.receiveShares(false)
 		}
 	}
 }
 
-// runSync syncs now; loud tells the result in a toast (the sync button), quiet only reports what arrived.
-func (p *ClipboardPanel) runSync(loud bool) {
+// receiveShares reports the result on refresh and only new arrivals on automatic checks.
+func (p *ClipboardPanel) receiveShares(loud bool) {
 	if p.sync == nil {
 		return
 	}
 	if st := p.sync.Status(); !st.Configured {
+		if !loud {
+			return
+		}
 		if p.openSyncSettings != nil {
 			p.openSyncSettings()
 		}
 		go p.Hide()
 		return
 	}
-	sum := p.sync.Run()
+	sum := p.sync.Receive()
 	p.win.Update(func() {
 		switch {
 		case sum.ErrorCode == clipsync.ErrBusy:
+			return
 		case !sum.OK:
-			p.showToast(clipToast{text: i18n.T("clip.panel.sync.failed", "reason", i18n.T("clip.panel.sync.error."+sum.ErrorCode)), warning: true}, 4*time.Second)
-		case sum.Received == 0 && sum.Uploaded == 0:
 			if loud {
-				p.showToast(clipToast{text: i18n.T("clip.panel.sync.upToDate")}, 0)
+				p.showToast(clipToast{text: i18n.T("clip.panel.sync.failed", "reason", i18n.T("clip.panel.sync.error."+sum.ErrorCode)), warning: true}, 4*time.Second)
 			}
-		case loud || sum.Received > 0:
-			text := i18n.T("clip.panel.sync.done", "received", sum.Received, "uploaded", sum.Uploaded)
+		case sum.Received > 0 || (loud && sum.Skipped > 0):
+			text := i18n.T("clip.panel.sync.received", "count", sum.Received)
 			if sum.Skipped > 0 {
-				text += i18n.T("clip.panel.sync.skipped", "count", sum.Skipped)
+				text += i18n.T("clip.panel.sync.unreadable", "count", sum.Skipped)
 			}
 			p.showToast(clipToast{text: text}, 3*time.Second)
+		case loud:
+			p.showToast(clipToast{text: i18n.T("clip.panel.sync.upToDate")}, 0)
 		}
-		p.reload()
 	})
 }
 

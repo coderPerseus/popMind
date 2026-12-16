@@ -103,14 +103,17 @@ func (a *App) startClipboard() {
 	a.Sync = clipsync.NewService(store)
 	a.Clipboard.sync = a.Sync
 	a.Clipboard.openSyncSettings = func() { a.ShowSettings("clipboard-sync") }
-	a.Sync.OnChange(func() { a.Clipboard.win.Update(func() {}) })
+	a.Sync.OnChange(func() {
+		a.Clipboard.win.Update(func() {})
+		a.Settings.win.Update(func() {})
+	})
 	clipboard.StartWatcher(store)
-	// Sync quietly in the background every half hour while it is set up (the panel syncs as it opens too).
+	// Background checks only receive items shared explicitly on another device.
 	go func() {
 		time.Sleep(2 * time.Minute)
 		for {
 			if st := a.Sync.Status(); st.Configured && !st.Running {
-				a.Sync.Run()
+				a.Sync.Receive()
 			}
 			time.Sleep(30 * time.Minute)
 		}

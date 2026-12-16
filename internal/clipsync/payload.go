@@ -26,21 +26,22 @@ type srcJSON struct {
 }
 
 type itemPayload struct {
-	V     int       `json:"v"`
-	FP    string    `json:"fp"`
-	Kind  string    `json:"kind"`
-	Sub   string    `json:"sub,omitempty"`
-	Rich  bool      `json:"rich,omitempty"`
-	Title string    `json:"title,omitempty"`
-	Text  string    `json:"text,omitempty"`
-	HTML  string    `json:"html,omitempty"`
-	URL   string    `json:"url,omitempty"`
-	Color string    `json:"color,omitempty"`
-	W     int       `json:"w,omitempty"`
-	H     int       `json:"h,omitempty"`
-	Img   string    `json:"img,omitempty"`
-	Src   *srcJSON  `json:"src,omitempty"`
-	Reps  []repJSON `json:"reps"`
+	Shared bool      `json:"shared,omitempty"`
+	V      int       `json:"v"`
+	FP     string    `json:"fp"`
+	Kind   string    `json:"kind"`
+	Sub    string    `json:"sub,omitempty"`
+	Rich   bool      `json:"rich,omitempty"`
+	Title  string    `json:"title,omitempty"`
+	Text   string    `json:"text,omitempty"`
+	HTML   string    `json:"html,omitempty"`
+	URL    string    `json:"url,omitempty"`
+	Color  string    `json:"color,omitempty"`
+	W      int       `json:"w,omitempty"`
+	H      int       `json:"h,omitempty"`
+	Img    string    `json:"img,omitempty"`
+	Src    *srcJSON  `json:"src,omitempty"`
+	Reps   []repJSON `json:"reps"`
 }
 
 type pinboardPayload struct {

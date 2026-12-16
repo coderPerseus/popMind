@@ -4,6 +4,12 @@ All notable changes to popMind are listed here.
 
 > Note: `v12.x` entries below are inherited from the upstream ERA template and are not popMind release tags.
 
+## v0.10.5
+
+- Clipboard uploads now require an explicit selection in the context menu. Opening the panel, refreshing and background checks only receive items shared from updated devices.
+- Update all devices to stop automatic uploads. Earlier cloud history and collections remain available through a separate import in Clipboard settings.
+- Right-clicking outside the selection now targets the clicked item for sharing, renaming and other actions.
+
 ## v0.10.4
 
 - Fixed a crash when deleting clipboard items from the context menu.

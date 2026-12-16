@@ -8,7 +8,6 @@ import (
 
 	"popmind/internal/clipsync"
 	"popmind/internal/i18n"
-	"popmind/internal/jsonx"
 	"popmind/internal/settings"
 )
 
@@ -19,6 +18,7 @@ type syncUI struct {
 	err                 string
 	copied              time.Time
 	confirmDisconnect   bool
+	confirmHistory      bool
 	legacyMsg           string
 }
 
@@ -128,7 +128,17 @@ func (s *SettingsWindow) syncSection(c *ui.Context) {
 		if l := st.LastSync; l != nil && l.FinishedAt > 0 {
 			when := time.UnixMilli(l.FinishedAt).Format("01-02 15:04")
 			if l.OK {
-				last = i18n.T("clip.settings.sync.lastOk", "time", when, "received", l.Received, "uploaded", l.Uploaded)
+				switch {
+				case l.History:
+					last = i18n.T("clip.settings.sync.historyDone", "time", when, "count", l.Received)
+				case l.Uploaded > 0: // Last result from an older version.
+					last = i18n.T("clip.settings.sync.lastOk", "time", when, "received", l.Received, "uploaded", l.Uploaded)
+				default:
+					last = when + " · " + i18n.T("clip.panel.sync.received", "count", l.Received)
+				}
+				if l.Skipped > 0 && l.Uploaded == 0 {
+					last += i18n.T("clip.panel.sync.unreadable", "count", l.Skipped)
+				}
 			} else {
 				last = i18n.T("clip.settings.sync.lastFailed", "time", when, "reason", i18n.T("clip.panel.sync.error."+l.ErrorCode))
 				lastColor = t.Warning
@@ -136,34 +146,25 @@ func (s *SettingsWindow) syncSection(c *ui.Context) {
 		}
 		row(c, i18n.T("clip.settings.sync.lastSync"), "", func() {
 			ui.Text(c, last).FontSize(12).TextColor(lastColor)
-			label := i18n.T("clip.settings.sync.runNow")
+			label := i18n.T("clip.panel.sync.receive")
 			if st.Running {
 				label = i18n.T("clip.settings.sync.running")
 			}
 			if ui.Button(c.Key("sync-run"), label).Disabled(st.Running).Clicked() {
-				go svc.Run()
+				go svc.Receive()
+			}
+		})
+		row(c, i18n.T("clip.settings.sync.history"), i18n.T("clip.settings.sync.historyHint"), func() {
+			if ui.Button(c.Key("sync-history"), i18n.T("clip.settings.sync.import")).Disabled(st.Running).Clicked() {
+				u.confirmHistory = true
 			}
 		})
 	})
-	footnote(c, i18n.T("clip.settings.sync.introAuto"))
-	raw := settings.Capabilities.Raw()
-	rng, _ := jsonx.Get(raw, "clipboard", "sync", "range").(string)
-	if rng == "" {
-		rng = "7d"
+	if u.confirmHistory && ui.AlertDialog(c, &u.confirmHistory, i18n.T("clip.settings.sync.confirmHistory"),
+		i18n.T("clip.settings.sync.confirmHistoryDesc"), i18n.T("clip.settings.sync.cancel"), i18n.T("clip.settings.sync.import")) == 1 {
+		go svc.ImportHistory()
 	}
-	group(c, i18n.T("clip.settings.group.syncRange"), func() {
-		row(c, i18n.T("clip.settings.sync.range"), i18n.T("clip.settings.sync.rangeHint"), func() {
-			v := rng
-			var opts []Option
-			for _, r := range []string{"7d", "30d", "all", "none"} {
-				opts = append(opts, Option{r, i18n.T("clip.settings.sync.range." + r)})
-			}
-			if Picker(c.Key("sync-range"), &v, opts, "range").Changed() {
-				s.save(map[string]any{"clipboard": map[string]any{"sync": map[string]any{"range": v}}})
-			}
-		})
-	})
-	footnote(c, i18n.T("clip.settings.sync.rangeDesc"))
+	footnote(c, i18n.T("clip.settings.sync.introAuto"))
 	group(c, i18n.T("clip.settings.group.syncDevices"), func() {
 		row(c, i18n.T("clip.settings.sync.shareKey"), i18n.T("clip.settings.sync.shareKeyDesc"), func() {
 			hint := st.KeyHint
@@ -177,7 +178,7 @@ func (s *SettingsWindow) syncSection(c *ui.Context) {
 			}
 		})
 		row(c, i18n.T("clip.settings.sync.disconnect"), i18n.T("clip.settings.sync.disconnectDesc"), func() {
-			if ui.Button(c.Key("sync-disconnect"), i18n.T("clip.settings.sync.disconnect")).Clicked() {
+			if ui.Button(c.Key("sync-disconnect"), i18n.T("clip.settings.sync.disconnect")).Disabled(st.Running).Clicked() {
 				u.confirmDisconnect = true
 			}
 		})

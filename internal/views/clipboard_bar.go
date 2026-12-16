@@ -160,14 +160,14 @@ func (p *ClipboardPanel) topBar(c *ui.Context) {
 				st := p.sync.Status()
 				tip := i18n.T("clip.panel.sync.setup")
 				if st.Configured {
-					tip = i18n.T("clip.panel.sync.run")
+					tip = i18n.T("clip.panel.sync.receive")
 				}
 				if st.Running {
 					ui.Box(c.Key("sync-busy")).Size(24, 24).Center().Tooltip(i18n.T("clip.panel.sync.running")).Children(func() {
 						ui.Spinner(c).Size(13, 13)
 					})
 				} else if barButton(c, "sync", "refresh-cw", "", tip, false).Clicked() {
-					go p.runSync(true)
+					go p.receiveShares(true)
 				}
 			}
 			barButton(c, "more", "ellipsis", "", i18n.T("clip.panel.more.title"), false).Menu(func(m *ui.Menu) {

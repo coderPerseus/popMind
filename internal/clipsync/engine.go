@@ -15,17 +15,16 @@ import (
 )
 
 const (
-	itemsPrefix     = "items/"
-	blobsPrefix     = "blobs/"
-	pinboardsPrefix = "pinboards/"
-	checkKey        = "meta/check"
-	checkPlain      = "popmind-sync-check-v1"
+	sharedPrefix      = "shared/" // Only explicit selections are written here.
+	legacyItemsPrefix = "items/"  // Older clients mixed manual and automatic uploads.
+	blobsPrefix       = "blobs/"
+	pinboardsPrefix   = "pinboards/"
+	checkKey          = "meta/check"
+	checkPlain        = "popmind-sync-check-v1"
 
 	concurrency  = 12
 	importBatch  = 60
-	uploadBatch  = 48
 	maxExtraRep  = 2 << 20
-	dayMs        = int64(24 * time.Hour / time.Millisecond)
 	syncDeadline = 10 * time.Minute
 )
 
@@ -82,6 +81,7 @@ func asSyncError(err error) *Error {
 // Summary is the result of a sync.
 type Summary struct {
 	OK              bool   `json:"ok"`
+	History         bool   `json:"history,omitempty"`
 	Received        int    `json:"received"`
 	Uploaded        int    `json:"uploaded"`
 	PinboardsChange int    `json:"pinboardsChanged"`
@@ -139,18 +139,16 @@ type Options struct {
 	Store       *clipboard.Store
 	Remote      *R2
 	Credentials Credentials
-	Range       string // "7d", "30d", "all", "none"
 	MaxImage    int64
-	StartedAt   int64 // when sync was set up on this Mac
 }
 
-// Run pulls the remote items and pinboards this Mac has not seen, then pushes its own (runSync).
-func Run(ctx context.Context, o Options) Summary {
+// The legacy prefix is used only after the user confirms a history import.
+func receive(ctx context.Context, o Options, prefix string) Summary {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, syncDeadline)
 	defer cancel()
-	sum := Summary{}
-	err := run(ctx, o, &sum)
+	sum := Summary{History: prefix == legacyItemsPrefix}
+	err := pull(ctx, o, prefix, &sum)
 	if err != nil {
 		se := asSyncError(err)
 		sum.ErrorCode, sum.ErrorMessage = se.Code, se.Error()
@@ -159,83 +157,78 @@ func Run(ctx context.Context, o Options) Summary {
 		sum.OK = true
 	}
 	sum.FinishedAt, sum.TookMs = time.Now().UnixMilli(), time.Since(started).Milliseconds()
-	logx.Info("[clip-sync] done", "ok", sum.OK, "received", sum.Received, "uploaded", sum.Uploaded,
+	logx.Info("[clip-sync] received", "history", sum.History, "ok", sum.OK, "received", sum.Received,
 		"pinboards", sum.PinboardsChange, "skipped", sum.Skipped, "ms", sum.TookMs)
 	return sum
 }
 
 func name(key, prefix string) string { return strings.TrimPrefix(key, prefix) }
 
-func run(ctx context.Context, o Options, sum *Summary) error {
+func pull(ctx context.Context, o Options, prefix string, sum *Summary) error {
 	r, store := o.Remote, o.Store
-	k, _, err := verify(ctx, r, o.Credentials, true)
+	k, _, err := verify(ctx, r, o.Credentials, false)
 	if err != nil {
 		return err
 	}
 
-	// 1. Pull items.
-	remoteItems, err := r.List(ctx, itemsPrefix)
+	remoteItems, err := r.List(ctx, prefix)
 	if err != nil {
 		return err
-	}
-	remoteBlobs, err := r.List(ctx, blobsPrefix)
-	if err != nil {
-		return err
-	}
-	itemNames, blobNames := map[string]bool{}, map[string]bool{}
-	for _, ob := range remoteItems {
-		itemNames[name(ob.Key, itemsPrefix)] = true
-	}
-	for _, ob := range remoteBlobs {
-		blobNames[name(ob.Key, blobsPrefix)] = true
 	}
 	known := store.SyncKnownKeys()
 	var fresh []Object
 	for _, ob := range remoteItems {
-		if !known[name(ob.Key, itemsPrefix)] {
+		if strings.HasPrefix(ob.Key, prefix) && !known[name(ob.Key, prefix)] {
 			fresh = append(fresh, ob)
 		}
 	}
 	sort.Slice(fresh, func(i, j int) bool { return fresh[i].LastModified.Before(fresh[j].LastModified) })
-	logx.Info("[clip-sync] pull plan", "remoteItems", len(remoteItems), "remoteBlobs", len(remoteBlobs), "known", len(known), "fresh", len(fresh))
+	logx.Info("[clip-sync] pull plan", "remoteItems", len(remoteItems), "history", sum.History, "known", len(known), "fresh", len(fresh))
 
 	// Received items are new content: newest upload on top, with "now"-based times.
 	base := time.Now().UnixMilli() - int64(len(fresh))
-	order := 0
+	var firstErr error
 	for start := 0; start < len(fresh); start += importBatch {
 		batch := fresh[start:min(len(fresh), start+importBatch)]
 		got := make([]*clipboard.Incoming, len(batch))
-		mapLimit(len(batch), concurrency, func(i int) { got[i] = download(ctx, r, k, batch[i].Key) })
+		errs := make([]error, len(batch))
+		mapLimit(len(batch), concurrency, func(i int) {
+			got[i], errs[i] = download(ctx, r, k, batch[i].Key)
+		})
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		var incoming []clipboard.Incoming
-		var unusable []string
 		for i, in := range got {
-			order++
-			n := name(batch[i].Key, itemsPrefix)
+			// Keep successful downloads. Failed objects remain unseen for the next check.
+			if errs[i] != nil && firstErr == nil {
+				firstErr = errs[i]
+			}
 			if in == nil {
-				unusable = append(unusable, n)
+				sum.Skipped++
 				continue
 			}
-			in.RemoteKey = n
-			in.Record.CopiedAt = base + int64(order)
+			in.RemoteKey = name(batch[i].Key, prefix)
+			in.Record.CopiedAt = base + int64(start+i+1)
 			incoming = append(incoming, *in)
 		}
-		store.SyncMarkSeen(unusable)
 		sum.Received += len(store.SyncImportItems(incoming))
 	}
 
-	// 2. Pull pinboards.
+	if firstErr != nil || !sum.History {
+		return firstErr
+	}
+	// Collections belong to the legacy history, never to a manual share.
 	pinObjects, err := r.List(ctx, pinboardsPrefix)
 	if err != nil {
 		return err
 	}
-	remotePins := map[string]pinboardPayload{}
-	var mu sync.Mutex
+	remotePins := make([]pinboardPayload, len(pinObjects))
+	errs := make([]error, len(pinObjects))
 	mapLimit(len(pinObjects), concurrency, func(i int) {
 		data, err := r.Get(ctx, pinObjects[i].Key)
 		if err != nil || data == nil {
+			errs[i] = err
 			return
 		}
 		plain, err := k.unseal(data)
@@ -247,125 +240,59 @@ func run(ctx context.Context, o Options, sum *Summary) error {
 			logx.Warn("[clip-sync] pinboard unreadable", "err", err)
 			return
 		}
-		mu.Lock()
-		remotePins[name(pinObjects[i].Key, pinboardsPrefix)] = p
-		mu.Unlock()
+		remotePins[i] = p
 	})
-	for key, p := range remotePins {
+	for i, p := range remotePins {
+		if errs[i] != nil {
+			return errs[i]
+		}
+		if p.Name == "" {
+			sum.Skipped++
+			continue
+		}
+		key := name(pinObjects[i].Key, pinboardsPrefix)
 		if created, added := store.SyncApplyPinboard(key, p.Name, p.Color, p.Items); created || added > 0 {
 			sum.PinboardsChange++
 		}
 	}
 
-	// 3. Push items.
-	since := int64(0)
-	switch o.Range {
-	case "7d":
-		since = o.StartedAt - 7*dayMs
-	case "30d":
-		since = o.StartedAt - 30*dayMs
-	case "none":
-		since = o.StartedAt
-	}
-	pending := store.SyncPendingUploadIDs(since)
-	logx.Info("[clip-sync] push plan", "pending", len(pending), "range", o.Range)
-	var blobMu sync.Mutex
-	for start := 0; start < len(pending); start += uploadBatch {
-		outgoing := store.SyncLoadOutgoing(pending[start:min(len(pending), start+uploadBatch)])
-		results := make([]string, len(outgoing)) // remote key, "" skipped
-		status := make([]string, len(outgoing))
-		var firstErr error
-		mapLimit(len(outgoing), concurrency, func(i int) {
-			st, key, err := upload(ctx, r, k, outgoing[i], itemNames, blobNames, &blobMu, o.MaxImage)
-			blobMu.Lock()
-			defer blobMu.Unlock()
-			if err != nil && firstErr == nil {
-				firstErr = err
-			}
-			status[i], results[i] = st, key
-		})
-		if firstErr != nil {
-			return firstErr
-		}
-		var done, skipped []clipboard.SyncEntry
-		for i, st := range status {
-			switch st {
-			case "skipped":
-				skipped = append(skipped, clipboard.SyncEntry{ItemID: outgoing[i].ID})
-				sum.Skipped++
-			case "uploaded", "existing":
-				done = append(done, clipboard.SyncEntry{ItemID: outgoing[i].ID, RemoteKey: results[i]})
-				if st == "uploaded" {
-					sum.Uploaded++
-				}
-			}
-		}
-		store.SyncMarkUploaded(done, "local")
-		store.SyncMarkUploaded(skipped, "skipped")
-	}
-
-	// 4. Push pinboards: the union with the remote one, which only grows.
-	for _, lp := range store.SyncLocalPinboards() {
-		key := k.remoteName("pinboard", lp.Name)
-		remote, has := remotePins[key]
-		seen := map[string]bool{}
-		for _, it := range remote.Items {
-			seen[it] = true
-		}
-		var additions []string
-		for _, it := range lp.ItemKeys {
-			if !seen[it] {
-				additions = append(additions, it)
-			}
-		}
-		if !has || len(additions) > 0 {
-			color := lp.Color
-			if has && remote.Color != "" {
-				color = remote.Color
-			}
-			data, err := pack(pinboardPayload{V: payloadVersion, Name: lp.Name, Color: color, Items: append(additions, remote.Items...)})
-			if err != nil {
-				return err
-			}
-			if err := r.Put(ctx, pinboardsPrefix+key, k.seal(data)); err != nil {
-				return err
-			}
-		}
-		store.SyncMarkPinboardMembers(key, lp.ItemKeys)
-	}
 	return nil
 }
 
-func download(ctx context.Context, r *R2, k keys, key string) *clipboard.Incoming {
+func download(ctx context.Context, r *R2, k keys, key string) (*clipboard.Incoming, error) {
 	data, err := r.Get(ctx, key)
 	if err != nil || data == nil {
-		return nil
+		return nil, err
 	}
 	plain, err := k.unseal(data)
 	if err != nil {
 		logx.Warn("[clip-sync] item unreadable, skipped", "err", err)
-		return nil
+		return nil, nil
 	}
 	var p itemPayload
 	if err := unpack(plain, &p); err != nil || p.V != payloadVersion || p.FP == "" {
-		return nil
+		return nil, nil
+	}
+	// An old encrypted item moved into shared/ is still legacy history.
+	if strings.HasPrefix(key, sharedPrefix) && (!p.Shared || key != sharedPrefix+k.remoteName("item", p.FP)) {
+		return nil, nil
 	}
 	switch p.Kind {
 	case clipboard.KindText, clipboard.KindLink, clipboard.KindColor, clipboard.KindImage:
 	default:
-		return nil
+		return nil, nil
 	}
 	var png []byte
 	if p.Kind == clipboard.KindImage {
 		if p.Img == "" {
-			return nil
+			return nil, nil
 		}
 		blob, err := r.Get(ctx, blobsPrefix+p.Img)
 		if err != nil || blob == nil {
-			return nil
+			return nil, err
 		}
 		if png, err = k.unseal(blob); err != nil {
-			return nil
+			return nil, nil
 		}
 	}
 	var reps []clipboard.Representation
@@ -379,18 +306,19 @@ func download(ctx context.Context, r *R2, k keys, key string) *clipboard.Incomin
 		srcID, srcName = p.Src.ID, p.Src.Name
 	}
 	rec := clipboard.SyncRecord(p.Kind, p.Sub, p.Rich, p.FP, p.Text, p.HTML, p.URL, p.Color, p.W, p.H, png, reps, srcID, srcName, 0)
-	return &clipboard.Incoming{Record: rec, CustomTitle: p.Title}
+	return &clipboard.Incoming{Record: rec, CustomTitle: p.Title}, nil
 }
 
 // upload sends an item (and its image once); it reports "uploaded", "existing" or "skipped".
-func upload(ctx context.Context, r *R2, k keys, it clipboard.Outgoing, itemNames, blobNames map[string]bool, mu *sync.Mutex, maxImage int64) (string, string, error) {
+func upload(ctx context.Context, r *R2, k keys, it clipboard.Outgoing, maxImage int64) (string, string, error) {
 	if it.Kind == clipboard.KindFile {
 		return "skipped", "", nil
 	}
 	key := k.remoteName("item", it.Fingerprint)
-	mu.Lock()
-	exists := itemNames[key]
-	mu.Unlock()
+	exists, err := r.Head(ctx, sharedPrefix+key)
+	if err != nil {
+		return "", "", err
+	}
 	if exists {
 		return "existing", key, nil
 	}
@@ -404,9 +332,10 @@ func upload(ctx context.Context, r *R2, k keys, it clipboard.Outgoing, itemNames
 			return "skipped", "", nil
 		}
 		img = k.remoteName("blob", it.ImageHash)
-		mu.Lock()
-		has := blobNames[img]
-		mu.Unlock()
+		has, err := r.Head(ctx, blobsPrefix+img)
+		if err != nil {
+			return "", "", err
+		}
 		if !has {
 			data, err := os.ReadFile(it.ImagePath)
 			if err != nil {
@@ -415,12 +344,9 @@ func upload(ctx context.Context, r *R2, k keys, it clipboard.Outgoing, itemNames
 			if err := r.Put(ctx, blobsPrefix+img, k.seal(data)); err != nil {
 				return "", "", err
 			}
-			mu.Lock()
-			blobNames[img] = true
-			mu.Unlock()
 		}
 	}
-	p := itemPayload{V: payloadVersion, FP: it.Fingerprint, Kind: it.Kind, Sub: it.SubKind, Rich: it.IsRich, Title: it.CustomTitle,
+	p := itemPayload{V: payloadVersion, Shared: true, FP: it.Fingerprint, Kind: it.Kind, Sub: it.SubKind, Rich: it.IsRich, Title: it.CustomTitle,
 		Text: it.PlainText, HTML: it.HTML, URL: it.URL, Color: it.Color, W: it.ImageWidth, H: it.ImageHeight, Img: img,
 		Reps: []repJSON{}}
 	if it.SourceID != "" {
@@ -435,12 +361,9 @@ func upload(ctx context.Context, r *R2, k keys, it clipboard.Outgoing, itemNames
 	if err != nil {
 		return "", "", err
 	}
-	if err := r.Put(ctx, itemsPrefix+key, k.seal(data)); err != nil {
+	if err := r.Put(ctx, sharedPrefix+key, k.seal(data)); err != nil {
 		return "", "", err
 	}
-	mu.Lock()
-	itemNames[key] = true
-	mu.Unlock()
 	return "uploaded", key, nil
 }
 
@@ -451,51 +374,38 @@ type PushResult struct {
 	ErrorCode                   string
 }
 
-// Push uploads chosen items now, whatever the range (context menu "Sync to remote"); it checks each object
-// with HEAD instead of listing the bucket.
+// Push is the only path that writes clipboard data. It never enumerates local history.
 func Push(ctx context.Context, o Options, ids []string) PushResult {
 	res := PushResult{}
+	outgoing := o.Store.SyncLoadOutgoing(ids)
+	res.Skipped = len(ids) - len(outgoing)
+	if len(outgoing) == 0 {
+		res.OK = true
+		return res
+	}
 	k, _, err := verify(ctx, o.Remote, o.Credentials, true)
 	if err != nil {
 		res.ErrorCode = asSyncError(err).Code
 		return res
 	}
-	outgoing := o.Store.SyncLoadOutgoing(ids)
-	res.Skipped = len(ids) - len(outgoing)
-	itemNames, blobNames := map[string]bool{}, map[string]bool{}
-	var mu sync.Mutex
-	var done []clipboard.SyncEntry
 	for _, it := range outgoing {
-		if it.Kind == clipboard.KindFile {
-			res.Skipped++
-			continue
-		}
-		key := k.remoteName("item", it.Fingerprint)
-		if ok, err := o.Remote.Head(ctx, itemsPrefix+key); err == nil && ok {
-			res.Existing++
-			done = append(done, clipboard.SyncEntry{ItemID: it.ID, RemoteKey: key})
-			continue
-		}
-		if it.ImageHash != "" {
-			b := k.remoteName("blob", it.ImageHash)
-			if ok, err := o.Remote.Head(ctx, blobsPrefix+b); err == nil && ok {
-				blobNames[b] = true
-			}
-		}
-		st, key, err := upload(ctx, o.Remote, k, it, itemNames, blobNames, &mu, o.MaxImage)
+		st, key, err := upload(ctx, o.Remote, k, it, o.MaxImage)
 		if err != nil {
 			res.ErrorCode = asSyncError(err).Code
 			return res
 		}
 		switch st {
-		case "uploaded":
-			res.Uploaded++
-			done = append(done, clipboard.SyncEntry{ItemID: it.ID, RemoteKey: key})
+		case "uploaded", "existing":
+			if st == "uploaded" {
+				res.Uploaded++
+			} else {
+				res.Existing++
+			}
+			o.Store.SyncMarkUploaded(it.ID, key)
 		case "skipped":
 			res.Skipped++
 		}
 	}
-	o.Store.SyncMarkUploaded(done, "local")
 	res.OK = true
 	logx.Info("[clip-sync] push items", "ids", len(ids), "uploaded", res.Uploaded, "existing", res.Existing, "skipped", res.Skipped)
 	return res

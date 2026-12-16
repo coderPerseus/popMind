@@ -21,7 +21,7 @@ import (
 )
 
 // The sync key lives in the Keychain (mygo.Secrets); clipboard/sync-state.json keeps the rest: which bucket
-// and key the local bookkeeping belongs to, when sync started here, and the last result.
+// and key the local bookkeeping belongs to, the legacy start time and the last result.
 
 const secretName = "clipboard-sync-key"
 
@@ -183,7 +183,7 @@ func (s *Service) connect(input string, startedAt int64) error {
 }
 
 // ImportLegacy takes the old popMind's sync key (macOS asks for Keychain access) and connects with it, keeping
-// its start time so the history range is the same.
+// its start time for compatibility. Importing the key never imports history.
 func (s *Service) ImportLegacy() error {
 	key, startedAt, err := readLegacyKey()
 	if err != nil {
@@ -266,7 +266,6 @@ func (s *Service) CopyKey() bool {
 }
 
 type syncSettings struct {
-	Range      string  `json:"range"`
 	MaxImageMb float64 `json:"maxImageMb"`
 }
 
@@ -277,22 +276,24 @@ func (s *Service) options() (Options, bool) {
 	}
 	var ss syncSettings
 	_ = jsonx.Convert(jsonx.Get(settings.Capabilities.Raw(), "clipboard", "sync"), &ss)
-	if ss.Range == "" {
-		ss.Range = "7d"
-	}
 	if ss.MaxImageMb < 1 {
 		ss.MaxImageMb = 10
 	}
-	started := s.readState().StartedAt
-	if started == 0 {
-		started = time.Now().UnixMilli()
-	}
-	return Options{Store: s.store, Remote: NewR2(c), Credentials: c, Range: ss.Range,
-		MaxImage: int64(ss.MaxImageMb * 1024 * 1024), StartedAt: started}, true
+	return Options{Store: s.store, Remote: NewR2(c), Credentials: c,
+		MaxImage: int64(ss.MaxImageMb * 1024 * 1024)}, true
 }
 
-// Run syncs now; a sync already running is not started again.
-func (s *Service) Run() Summary {
+// Receive is safe for timers, opening the panel and the refresh button.
+func (s *Service) Receive() Summary {
+	return s.receive(sharedPrefix)
+}
+
+// ImportHistory is only for a confirmed, one-time import of the old bucket contents.
+func (s *Service) ImportHistory() Summary {
+	return s.receive(legacyItemsPrefix)
+}
+
+func (s *Service) receive(prefix string) Summary {
 	o, ok := s.options()
 	if !ok {
 		return Summary{ErrorCode: ErrNotConfigured, FinishedAt: time.Now().UnixMilli()}
@@ -305,7 +306,7 @@ func (s *Service) Run() Summary {
 	s.running = true
 	s.mu.Unlock()
 	s.changed()
-	sum := Run(context.Background(), o)
+	sum := receive(context.Background(), o, prefix)
 	st := s.readState()
 	st.LastSync = &sum
 	s.writeState(st)
