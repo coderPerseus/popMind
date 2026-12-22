@@ -25,7 +25,8 @@ type Capability struct {
 	Selection   struct {
 		DefaultAction string `json:"defaultAction"`
 		// ExplainScreenshot attaches a silent capture of the window the text is in to explanations; nil is on.
-		ExplainScreenshot *bool `json:"explainScreenshot"`
+		ExplainScreenshot *bool             `json:"explainScreenshot"`
+		CopyShortcut      CopyShortcutRules `json:"copyShortcut"`
 	} `json:"selection"`
 	Shortcuts             map[string]string `json:"shortcuts"`
 	EnabledEngines        map[string]bool   `json:"enabledEngines"`
