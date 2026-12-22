@@ -529,7 +529,7 @@ func (l *Launcher) runPlugin(p *plugin, text string) {
 func (l *Launcher) submit(p parsed, list []entry) {
 	switch {
 	case p.command != nil && p.command.kind == "translate":
-		if l.translator.Status == "success" {
+		if l.translator.CanCopy() {
 			l.translator.Copy()
 		} else {
 			l.lastTrText = p.text

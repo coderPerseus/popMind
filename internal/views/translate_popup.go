@@ -1,6 +1,9 @@
 package views
 
 import (
+	"strings"
+	"sync"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
@@ -28,6 +31,11 @@ type TranslatePopup struct {
 	pinned bool
 	// above is whether the popup sits above the selection: it then grows upward.
 	above bool
+
+	fitMu      sync.Mutex
+	fitWant    int
+	fitAbove   bool
+	fitRunning bool
 }
 
 func newTranslatePopup(app *App) *TranslatePopup {
@@ -85,14 +93,18 @@ func (p *TranslatePopup) Show(text string, anchor textpicker.Anchor) {
 		r = p.win.Bounds()
 	}
 	above := float64(r.Y) < anchor.TopY
+	var chosen []string
 	p.win.Update(func() {
-		p.tr.Source, p.tr.Target, p.tr.Engine = "auto", "auto", ""
+		p.tr.Source, p.tr.Target = "auto", "auto"
+		p.tr.LoadRememberedEngines()
 		p.above = above
 		p.tr.Run(text, 0)
+		chosen = p.tr.SelectedEngines()
 	})
 	p.win.SetBounds(r)
 	showIn(p.win, 120, 0, p.win.Show)
-	logx.Info("[translate-popup] shown", "chars", len([]rune(text)), "x", r.X, "y", r.Y, "pinned", p.pinned)
+	logx.Info("[translate-popup] shown", "chars", len([]rune(text)), "engines", strings.Join(chosen, ","),
+		"x", r.X, "y", r.Y, "pinned", p.pinned)
 }
 
 // ShowNotice shows a message instead of a translation (a screenshot with no text, a missing permission).
@@ -109,7 +121,7 @@ func (p *TranslatePopup) showStatus(status, msg string, anchor textpicker.Anchor
 	windows.Dispatch(windows.DismissContext{Reason: windows.DismissSurfaceOpened, Target: "translation"})
 	r := placeAbove(anchor, translateWidth, translateMinHeight, floatingGap)
 	p.win.Update(func() {
-		p.tr.stop()
+		p.tr.ClearRuns()
 		p.tr.Text, p.tr.Status, p.tr.Err = "", status, msg
 		p.tr.Result = translation.Result{}
 		p.above = float64(r.Y) < anchor.TopY
@@ -178,6 +190,9 @@ func (p *TranslatePopup) view(c *ui.Context) {
 
 // fit resizes the popup to what it shows, between 220 and 680 DIPs, growing away from the selection.
 func (p *TranslatePopup) fit(c *ui.Context, body ui.Element) {
+	if p.win == nil {
+		return
+	}
 	h := body.Bounds().H
 	if h <= 0 {
 		return
@@ -188,16 +203,44 @@ func (p *TranslatePopup) fit(c *ui.Context, body ui.Element) {
 	if abs(want-int(cur)) <= 2 {
 		return
 	}
-	above := p.above
+	p.fitMu.Lock()
+	p.fitWant = want
+	p.fitAbove = p.above
+	if p.fitRunning {
+		p.fitMu.Unlock()
+		return
+	}
+	p.fitRunning = true
+	p.fitMu.Unlock()
+
 	go func() {
-		b := p.win.Bounds()
-		if above {
-			b.Y += b.Height - want
+		for {
+			p.fitMu.Lock()
+			target := p.fitWant
+			above := p.fitAbove
+			p.fitWant = 0
+			p.fitMu.Unlock()
+			if target <= 0 {
+				p.fitMu.Lock()
+				if p.fitWant <= 0 {
+					p.fitRunning = false
+					p.fitMu.Unlock()
+					return
+				}
+				p.fitMu.Unlock()
+				continue
+			}
+			b := p.win.Bounds()
+			if abs(target-b.Height) > 2 {
+				if above {
+					b.Y += b.Height - target
+				}
+				b.Height = target
+				d := mygo.Screen.DisplayMatching(b)
+				b.Y = max(d.WorkArea.Y, min(b.Y, d.WorkArea.Y+d.WorkArea.Height-target))
+				p.win.SetBounds(b)
+			}
 		}
-		b.Height = want
-		d := mygo.Screen.DisplayMatching(b)
-		b.Y = max(d.WorkArea.Y, min(b.Y, d.WorkArea.Y+d.WorkArea.Height-want))
-		p.win.SetBounds(b)
 	}()
 }
 

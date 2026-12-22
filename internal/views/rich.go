@@ -24,13 +24,38 @@ func Working(c *ui.Context, label string, size float32) ui.Element {
 // The look of Markdown (AI replies, translated documents) and of the "thinking…" line, kept to the UI rules:
 // body text at 13px, small headings without rules, hairlines, and motion of at most 150 ms.
 
+type plainMdKey struct {
+	dark bool
+	size float32
+}
+
 var (
-	mdThemeMu sync.Mutex
-	mdThemes  = map[bool]*markdown.Theme{}
+	mdThemeMu     sync.Mutex
+	mdThemes      = map[bool]*markdown.Theme{}
+	plainMdThemes = map[plainMdKey]*markdown.Theme{}
 )
 
 // mdReveal shows a streaming reply a word at a time, each fading in quickly.
 var mdReveal = &markdown.Reveal{Unit: markdown.ByWord, CatchUp: 250 * time.Millisecond, Fade: 150 * time.Millisecond}
+
+// trReveal paces streaming translations word by word even when fast Flash models emit large bursts at once.
+var trReveal = &markdown.Reveal{Unit: markdown.ByWord, CatchUp: 520 * time.Millisecond, Fade: 140 * time.Millisecond}
+
+// PlainMarkdownTheme is MarkdownTheme sized to fontSize for plain-text streaming translations.
+func PlainMarkdownTheme(t *ui.Theme, fontSize float32) *markdown.Theme {
+	base := MarkdownTheme(t)
+	key := plainMdKey{dark: t.Dark, size: fontSize}
+	mdThemeMu.Lock()
+	defer mdThemeMu.Unlock()
+	if th := plainMdThemes[key]; th != nil {
+		return th
+	}
+	cp := *base
+	cp.FontSize = fontSize
+	cp.LineHeight = 1.55
+	plainMdThemes[key] = &cp
+	return &cp
+}
 
 // MarkdownTheme is popMind's Markdown theme for the window theme t (one for light, one for dark).
 func MarkdownTheme(t *ui.Theme) *markdown.Theme {

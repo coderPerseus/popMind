@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"popmind/internal/chat"
+	"popmind/internal/settings"
 	"popmind/internal/textpicker"
 	"popmind/internal/translation"
 	"popmind/internal/websearch"
@@ -51,6 +52,40 @@ func TestRenderPopups(t *testing.T) {
 	pm.tr.Result = translation.Result{Engine: "google", Markdown: true, SourceText: src, TargetLanguage: "zh-CN", DetectedSourceLanguage: "en",
 		TranslatedText: "# 开始使用\n\n使用 `npm i -g foo` 安装 **CLI** 并阅读[文档](https://example.com/docs)。\n\n- 第一项\n- 第二项\n\n| 名称 | 描述 |\n| --- | --- |\n| `foo` | 运行服务器 |\n\n```go\nfunc main() {\n    fmt.Println(\"hi\")\n}\n```"}
 	save(t, "translate-popup-md", pm.view, translateWidth, 640)
+
+	prevDir := settings.DataDir()
+	settings.SetDataDir(t.TempDir())
+	t.Cleanup(func() { settings.SetDataDir(prevDir) })
+	_, _ = settings.Capabilities.Update(map[string]any{
+		"enabledEngines": map[string]any{"google": true, "deepl": true, "bing": true, "youdao": true, "ai": true},
+		"aiService": map[string]any{
+			"activeProvider": "deepseek",
+			"providers":      map[string]any{"deepseek": map[string]any{"apiKey": "test-key", "model": "deepseek-chat"}},
+		},
+	})
+	pmulti := &TranslatePopup{}
+	pmulti.tr.Reset()
+	pmulti.tr.Update = func(fn func()) { fn() }
+	pmulti.tr.Text = "The quick brown fox jumps over the lazy dog."
+	pmulti.tr.Engines = []string{"ai", "google"}
+	pmulti.tr.Runs = []*EngineRun{
+		{Engine: "ai", Status: "streaming", Result: translation.Result{Engine: "ai",
+			TranslatedText: "敏捷的棕色狐狸越过了那只懒洋洋的…", TargetLanguage: "zh-CN", DetectedSourceLanguage: "en"}},
+		{Engine: "google", Status: "success", Result: translation.Result{Engine: "google",
+			TranslatedText: "敏捷的棕色狐狸跳过了懒狗。", TargetLanguage: "zh-CN", DetectedSourceLanguage: "en"}},
+	}
+	pmulti.tr.syncAggregate()
+	save(t, "translate-popup-multi", pmulti.view, translateWidth, 340)
+
+	ppicker := &TranslatePopup{}
+	ppicker.tr.Reset()
+	ppicker.tr.Update = func(fn func()) { fn() }
+	ppicker.tr.Text = "The quick brown fox jumps over the lazy dog."
+	ppicker.tr.Engines = []string{"ai", "google"}
+	ppicker.tr.Runs = pmulti.tr.Runs
+	ppicker.tr.engineOpen = true
+	ppicker.tr.syncAggregate()
+	save(t, "translate-popup-picker", ppicker.view, translateWidth, 340)
 
 	w := &ChatWindow{conv: newConversation()}
 	s := &chat.Session{Update: func(fn func()) { fn() }, Mode: "explain", SelectionText: "vector database",

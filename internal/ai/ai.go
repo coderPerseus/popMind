@@ -276,12 +276,28 @@ func streamOpenAI(ctx context.Context, m *Model, req Request, onDelta func(strin
 	if req.MaxTokens > 0 {
 		body["max_tokens"] = req.MaxTokens
 	}
-	// Reasoning models behind compatible APIs think for seconds before answering; popMind wants the answer.
-	if compatible && (req.ImageStyle == imagePlain || !hasImages(req)) {
-		body["enable_thinking"] = false
-		body["thinking"] = map[string]string{"type": "disabled"}
+	// Reasoning models behind compatible APIs (and official GPT-5 / o-series) think for seconds before
+	// answering; popMind wants the answer right away.
+	addedThinking := false
+	if req.ImageStyle == imagePlain || !hasImages(req) {
+		if effort := fastReasoningEffort(m.ModelID); effort != "" {
+			body["reasoning_effort"] = effort
+			addedThinking = true
+		}
+		if compatible {
+			body["enable_thinking"] = false
+			body["thinking"] = map[string]string{"type": "disabled"}
+			addedThinking = true
+		}
 	}
 	resp, err := post(ctx, endpoint, body, map[string]string{"Authorization": "Bearer " + m.APIKey})
+	var httpErr *HTTPError
+	if err != nil && addedThinking && errors.As(err, &httpErr) && (httpErr.Status == 400 || httpErr.Status == 422) {
+		delete(body, "reasoning_effort")
+		delete(body, "enable_thinking")
+		delete(body, "thinking")
+		resp, err = post(ctx, endpoint, body, map[string]string{"Authorization": "Bearer " + m.APIKey})
+	}
 	if err != nil {
 		return err
 	}
@@ -443,11 +459,24 @@ func streamGeminiAuth(ctx context.Context, m *Model, req Request, onDelta func(s
 	if req.MaxTokens > 0 {
 		gen["maxOutputTokens"] = req.MaxTokens
 	}
+	addedThinking := false
+	if tc := geminiFastThinkingConfig(m.ModelID); tc != nil {
+		gen["thinkingConfig"] = tc
+		addedThinking = true
+	}
 	if len(gen) > 0 {
 		body["generationConfig"] = gen
 	}
 	endpoint := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse", base, url.PathEscape(m.ModelID))
 	resp, err := post(ctx, endpoint, body, headers)
+	var httpErr *HTTPError
+	if err != nil && addedThinking && errors.As(err, &httpErr) && (httpErr.Status == 400 || httpErr.Status == 422) {
+		delete(gen, "thinkingConfig")
+		if len(gen) == 0 {
+			delete(body, "generationConfig")
+		}
+		resp, err = post(ctx, endpoint, body, headers)
+	}
 	if err != nil {
 		return err
 	}

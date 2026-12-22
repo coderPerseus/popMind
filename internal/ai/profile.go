@@ -91,3 +91,32 @@ func refusedImages(m *Model) bool {
 	defer noImagesMu.Unlock()
 	return noImages[m.Provider+"|"+m.BaseURL+"|"+m.ModelID]
 }
+
+// fastReasoningEffort returns the lowest reasoning_effort a thinking-capable model accepts on OpenAI or
+// OpenAI-compatible relays (such as new-api), avoiding multi-second hidden thinking pauses.
+func fastReasoningEffort(modelID string) string {
+	f := family(modelID)
+	switch {
+	case strings.HasPrefix(f, "gemini-2.5-pro"), strings.HasPrefix(f, "gemini-3-pro"), strings.HasPrefix(f, "gemini-3.0-pro"):
+		return "low"
+	case strings.HasPrefix(f, "gemini-2.5"), strings.HasPrefix(f, "gemini-3"):
+		return "none"
+	case strings.HasPrefix(f, "gpt-5"):
+		return "minimal"
+	case reasoning.MatchString(f):
+		return "low"
+	}
+	return ""
+}
+
+// geminiFastThinkingConfig returns the native Gemini thinkingConfig that minimizes thinking latency.
+func geminiFastThinkingConfig(modelID string) map[string]any {
+	f := family(modelID)
+	switch {
+	case strings.HasPrefix(f, "gemini-2.5-flash"):
+		return map[string]any{"thinkingBudget": 0}
+	case strings.HasPrefix(f, "gemini-3") && strings.Contains(f, "flash"):
+		return map[string]any{"thinkingLevel": "MINIMAL"}
+	}
+	return nil
+}

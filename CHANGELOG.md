@@ -4,6 +4,12 @@ All notable changes to popMind are listed here.
 
 > Note: `v12.x` entries below are inherited from the upstream ERA template and are not popMind release tags.
 
+## v0.11.0
+
+- Translation popup and launcher `/tr`: the chosen translation engine (or set of engines) is remembered across selections and restarts instead of resetting to AI.
+- Multi-engine translation: check multiple engines in the engine menu to translate with all of them at once, shown side by side as stacked cards with per-engine copy and read-aloud actions, or click "Only" on any engine to switch to it alone.
+- Streaming AI translation: AI and local Gemma translations stream onto the screen word by word as they arrive, and thinking pauses on Gemini 2.5 / Gemini 3 and other reasoning models are turned off so replies start right away.
+
 ## v0.10.5
 
 - Clipboard uploads now require an explicit selection in the context menu. Opening the panel, refreshing and background checks only receive items shared from updated devices.

@@ -123,3 +123,43 @@ func LoadInputTranslation() InputTranslationPrefs {
 func SaveInputTranslation(p InputTranslationPrefs) error {
 	return jsonx.WriteFile(Path(inputTranslationFile), p)
 }
+
+// TranslationPrefs are the engine(s) last chosen in the translation popup and card (translation-prefs.json).
+type TranslationPrefs struct {
+	Engines []string `json:"engines"`
+}
+
+const translationPrefsFile = "translation-prefs.json"
+
+var (
+	trPrefsMu     sync.Mutex
+	trPrefsLoaded bool
+	trPrefs       TranslationPrefs
+)
+
+// LoadTranslationPrefs reads the remembered translation engine selection.
+func LoadTranslationPrefs() TranslationPrefs {
+	trPrefsMu.Lock()
+	defer trPrefsMu.Unlock()
+	if !trPrefsLoaded {
+		trPrefsLoaded = true
+		_ = jsonx.ReadFile(Path(translationPrefsFile), &trPrefs)
+	}
+	return TranslationPrefs{Engines: slices.Clone(trPrefs.Engines)}
+}
+
+// SaveTranslationPrefs persists the translation engine selection in memory and on disk.
+func SaveTranslationPrefs(p TranslationPrefs) error {
+	var cleaned []string
+	for _, id := range p.Engines {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(cleaned, id) {
+			cleaned = append(cleaned, id)
+		}
+	}
+	next := TranslationPrefs{Engines: cleaned}
+	trPrefsMu.Lock()
+	trPrefsLoaded = true
+	trPrefs = TranslationPrefs{Engines: slices.Clone(cleaned)}
+	trPrefsMu.Unlock()
+	return jsonx.WriteFile(Path(translationPrefsFile), next)
+}

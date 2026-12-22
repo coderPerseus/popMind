@@ -28,6 +28,37 @@ func TestLanguageRules(t *testing.T) {
 	}
 }
 
+func TestCleanAIStreamText(t *testing.T) {
+	if got := cleanAIStreamText("你好，", "Hello,", false, false); got != "你好，" {
+		t.Errorf("stream plain = %q", got)
+	}
+	if got := cleanAIStreamText("<te", "Hello", false, false); got != "" {
+		t.Errorf("hold partial open tag = %q", got)
+	}
+	if got := cleanAIStreamText("<text>\n你好世界</te", "Hello world", false, false); got != "你好世界" {
+		t.Errorf("strip wrapper and partial close = %q", got)
+	}
+	if got := cleanAIStreamText("<text>\n你好世界\n</text>", "Hello world", false, true); got != "你好世界" {
+		t.Errorf("strip wrapper done = %q", got)
+	}
+	if got := cleanAIStreamText("<div>内容</div>", "<div>content</div>", false, false); got != "<div>内容</div>" {
+		t.Errorf("preserve html tag = %q", got)
+	}
+}
+
+func TestResolveSelectedEngines(t *testing.T) {
+	c := settingsCapability()
+	c.EnabledEngines = map[string]bool{Google: true, DeepL: true, Bing: false, Youdao: true}
+	got := ResolveSelectedEngines(c, []string{Youdao, Bing, Google, Youdao})
+	if len(got) != 2 || got[0] != Youdao || got[1] != Google {
+		t.Errorf("resolved = %v", got)
+	}
+	fallback := ResolveSelectedEngines(c, []string{Bing})
+	if len(fallback) != 1 || fallback[0] != Google {
+		t.Errorf("fallback = %v", fallback)
+	}
+}
+
 // Live engine checks; run with POPMIND_LIVE=1.
 func TestLiveEngines(t *testing.T) {
 	if os.Getenv("POPMIND_LIVE") == "" {
