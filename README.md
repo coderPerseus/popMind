@@ -1,5 +1,7 @@
 # popMind
 
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/popmind)
+
 > A desktop AI workspace for selection-first translation, explanation, asking AI from context, and fast handoff to web copilots.
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)

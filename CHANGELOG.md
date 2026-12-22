@@ -9,6 +9,7 @@ All notable changes to popMind are listed here.
 - Translation popup and launcher `/tr`: the chosen translation engine (or set of engines) is remembered across selections and restarts instead of resetting to AI.
 - Multi-engine translation: check multiple engines in the engine menu to translate with all of them at once, shown side by side as stacked cards with per-engine copy and read-aloud actions, or click "Only" on any engine to switch to it alone.
 - Streaming AI translation: AI and local Gemma translations stream onto the screen word by word as they arrive, and thinking pauses on Gemini 2.5 / Gemini 3 and other reasoning models are turned off so replies start right away.
+- Text selection on macOS: skip simulated `⌘C` keystrokes in remote desktop apps (Screen Sharing, AnyDesk, Microsoft Remote Desktop, Moonlight, Parsec, RustDesk, Splashtop, TeamViewer and custom `.app` rules in Settings › Selection) while keeping Accessibility reads and Copy menu capture active (#4).
 
 ## v0.10.5
 

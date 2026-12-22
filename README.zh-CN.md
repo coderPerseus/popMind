@@ -1,5 +1,7 @@
 # popMind
 
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/popmind)
+
 > 一个围绕划词、翻译、解释、基于上下文问 AI，以及工具跳转设计的桌面 AI 工作台。
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
