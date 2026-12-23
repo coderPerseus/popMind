@@ -16,6 +16,9 @@ identity="${POPMIND_MAC_SIGN_IDENTITY:--}"
 echo "popMind $version, signing identity: $identity"
 
 ./native/build.sh arm64
+if [ "$(uname -m)" != "arm64" ]; then
+  ./native/build.sh "$(uname -m)"
+fi
 go vet ./...
 go test ./...
 go tool mygo build -platform darwin/arm64 -sign "$identity" -skip-dmg

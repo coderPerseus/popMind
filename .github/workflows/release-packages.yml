@@ -34,7 +34,7 @@ permissions:
 jobs:
   build:
     name: Build macOS
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     env:
       MAC_SELF_SIGN_P12_BASE64: ${{ secrets.MAC_SELF_SIGN_P12_BASE64 }}
       MAC_SELF_SIGN_P12_PASSWORD: ${{ secrets.MAC_SELF_SIGN_P12_PASSWORD }}
