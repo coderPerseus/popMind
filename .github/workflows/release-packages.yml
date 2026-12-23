@@ -109,11 +109,6 @@ jobs:
       - name: Build packages
         run: ./scripts/package-mac.sh
 
-      - name: Build Windows packages
-        run: |
-          brew install makensis
-          ./scripts/package-windows.sh
-
       - name: Verify the signature keeps users' permissions
         if: steps.signing_mode.outputs.mode == 'self-signed'
         run: |
@@ -142,6 +137,51 @@ jobs:
             build/darwin-arm64/*.tar.gz
             build/darwin-arm64/*.delta
             build/darwin-arm64/update-*.json
+
+  build-windows:
+    name: Build Windows
+    runs-on: ubuntu-latest
+    env:
+      MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match mygo.json version $version" >&2
+            exit 1
+          fi
+
+      - name: Check the update signing key
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "Missing MYGO_UPDATER_PRIVATE_KEY: releases must carry signed updates." >&2
+            exit 1
+          fi
+
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+
+      - name: Build Windows packages
+        run: ./scripts/package-windows.sh
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: popmind-windows
+          if-no-files-found: error
+          path: |
             build/*windows-x64-setup.exe
             build/windows-amd64/*.tar.gz
             build/windows-amd64/*.delta
@@ -150,7 +190,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-latest
 
     steps:
